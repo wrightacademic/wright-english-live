@@ -103,7 +103,19 @@ footer {
         Sign Out
     </button>
 </section>
+<section class="panel" id="teacherDashboard" hidden>
 
+    <h2>Teacher Dashboard</h2>
+
+    <p>Welcome to your examination management system.</p>
+
+    <h3>Available Examinations</h3>
+
+    <div id="examList">
+        Loading examinations...
+    </div>
+
+</section>
 <section class="panel">
     <h2>Student Portal</h2>
     <p>Live examination access.</p>
@@ -212,10 +224,11 @@ async function verifyTeacher() {
 
     teacherForm.hidden = true;
     logoutButton.hidden = false;
+    document.getElementById("teacherDashboard").hidden = false;
 
     const result = await db
-        .from("exams")
-        .select("*", { count: "exact", head: true });
+    .from("exams")
+    .select("*", { count: "exact" });
 
     if (result.error) {
         showStatus(
@@ -224,7 +237,29 @@ async function verifyTeacher() {
         );
         return;
     }
+const examList = document.getElementById("examList");
+examList.textContent = "";
 
+if (!result.data || result.data.length === 0) {
+    examList.textContent = "No examinations available.";
+} else {
+    result.data.forEach((exam, index) => {
+        const examCard = document.createElement("div");
+
+        examCard.style.padding = "15px";
+        examCard.style.marginBottom = "12px";
+        examCard.style.border = "1px solid #ddd";
+        examCard.style.borderRadius = "8px";
+        examCard.style.background = "#f5f1eb";
+
+        const examTitle = document.createElement("h3");
+        examTitle.textContent =
+            exam.title || exam.name || "Examination " + (index + 1);
+
+        examCard.appendChild(examTitle);
+        examList.appendChild(examCard);
+    });
+}
     showStatus(
         "Teacher authenticated successfully.\n" +
         "Database connection successful.\n" +
