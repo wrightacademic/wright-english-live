@@ -1,0 +1,280 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wright Academic | Live Exam</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" defer></script>
+
+<style>
+* { box-sizing: border-box; }
+body {
+    margin: 0;
+    background: #f5f1eb;
+    color: #292521;
+    font-family: Georgia, serif;
+}
+header {
+    background: #252b32;
+    color: white;
+    padding: 28px;
+    text-align: center;
+}
+main {
+    max-width: 900px;
+    margin: 45px auto;
+    padding: 20px;
+}
+.panel {
+    background: white;
+    border-radius: 16px;
+    padding: 30px;
+    margin-bottom: 24px;
+    box-shadow: 0 8px 30px #0000000c;
+}
+input, button {
+    width: 100%;
+    padding: 14px;
+    margin: 8px 0;
+    border-radius: 8px;
+    font-size: 16px;
+}
+input {
+    border: 1px solid #ccc;
+}
+button {
+    background: #a45d43;
+    color: white;
+    border: none;
+    cursor: pointer;
+}
+button:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
+#status {
+    white-space: pre-wrap;
+    padding: 15px;
+    background: #eee;
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+}
+footer {
+    text-align: center;
+    padding: 25px;
+    color: #666;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+    <h1>WRIGHT ACADEMIC</h1>
+    <p>Live Examination System</p>
+</header>
+
+<main>
+
+<section class="panel">
+    <h2>Teacher Portal</h2>
+    <p>Secure access for authorised teachers.</p>
+
+    <form id="teacherForm">
+        <input id="email" type="email"
+               placeholder="Teacher email"
+               autocomplete="username" required>
+
+        <input id="password" type="password"
+               placeholder="Password"
+               autocomplete="current-password" required>
+
+        <div id="teacherCaptcha"></div>
+
+        <button id="loginButton" disabled>
+            Teacher Sign In
+        </button>
+    </form>
+
+    <button id="logoutButton" hidden>
+        Sign Out
+    </button>
+</section>
+
+<section class="panel">
+    <h2>Student Portal</h2>
+    <p>Live examination access.</p>
+
+    <input placeholder="Exam PIN" disabled>
+    <input placeholder="Student name" disabled>
+
+    <button disabled>Join Examination</button>
+
+    <small>
+        Student access will be enabled after
+        security and examination testing.
+    </small>
+</section>
+
+<section class="panel">
+    <h2>System Status</h2>
+    <div id="status">Initialising system...</div>
+</section>
+
+</main>
+
+<footer>
+    Wright Academic |
+    LinguaLee &amp; AISC International
+    <p>Speak with Purpose, Speak with Power</p>
+</footer>
+
+<script>
+const SUPABASE_URL =
+    "https://qymdmolrxsdmorvbmxgy.supabase.co";
+
+const SUPABASE_KEY =
+    "sb_publishable_Sac_9i3CJvYHuhHWp64oLw_n_Ia-Kn0";
+
+const TURNSTILE_SITE_KEY =
+    "0x4AAAAAAGb3-3qec7Vgadkq";
+
+const statusBox = document.getElementById("status");
+const loginButton = document.getElementById("loginButton");
+const logoutButton = document.getElementById("logoutButton");
+const teacherForm = document.getElementById("teacherForm");
+
+let db;
+let captchaToken = "";
+let widgetId;
+
+function showStatus(message) {
+    statusBox.textContent = message;
+}
+
+window.addEventListener("load", async () => {
+    try {
+        db = window.supabase.createClient(
+            SUPABASE_URL,
+            SUPABASE_KEY
+        );
+
+        widgetId = turnstile.render("#teacherCaptcha", {
+            sitekey: TURNSTILE_SITE_KEY,
+
+            callback: function(token) {
+                captchaToken = token;
+                loginButton.disabled = false;
+            },
+
+            "expired-callback": function() {
+                captchaToken = "";
+                loginButton.disabled = true;
+            },
+
+            "error-callback": function() {
+                captchaToken = "";
+                loginButton.disabled = true;
+                showStatus("Captcha verification failed.");
+            }
+        });
+
+        const { data, error } = await db.auth.getSession();
+
+        if (error) throw error;
+
+        if (data.session) {
+            await verifyTeacher();
+        } else {
+            showStatus(
+                "Client initialised. Awaiting teacher sign-in."
+            );
+        }
+
+    } catch (error) {
+        showStatus("Initialisation error: " + error.message);
+    }
+});
+
+async function verifyTeacher() {
+    const { data, error } = await db.auth.getUser();
+
+    if (error) throw error;
+
+    if (data.user?.app_metadata?.role !== "teacher") {
+        await db.auth.signOut();
+        showStatus("Access denied. Teacher role required.");
+        return;
+    }
+
+    teacherForm.hidden = true;
+    logoutButton.hidden = false;
+
+    const result = await db
+        .from("exams")
+        .select("*", { count: "exact", head: true });
+
+    if (result.error) {
+        showStatus(
+            "Teacher authenticated. Database error: " +
+            result.error.message
+        );
+        return;
+    }
+
+    showStatus(
+        "Teacher authenticated successfully.\n" +
+        "Database connection successful.\n" +
+        "Available examinations: " + result.count
+    );
+}
+
+teacherForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    if (!captchaToken || !db) return;
+
+    loginButton.disabled = true;
+    showStatus("Authenticating...");
+
+    try {
+        const { error } = await db.auth.signInWithPassword({
+            email: document.getElementById("email").value.trim(),
+            password: document.getElementById("password").value,
+            options: {
+                captchaToken: captchaToken
+            }
+        });
+
+        document.getElementById("password").value = "";
+
+        if (error) throw error;
+
+        await verifyTeacher();
+
+    } catch (error) {
+        showStatus("Sign-in error: " + error.message);
+    } finally {
+        captchaToken = "";
+        loginButton.disabled = true;
+        turnstile.reset(widgetId);
+    }
+});
+
+logoutButton.addEventListener("click", async () => {
+    const { error } = await db.auth.signOut();
+
+    if (error) {
+        showStatus(error.message);
+        return;
+    }
+
+    location.reload();
+});
+</script>
+
+</body>
+</html>
